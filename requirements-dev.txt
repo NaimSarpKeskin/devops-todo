@@ -1,0 +1,5 @@
+# Everything the app needs, plus the test tools
+-r requirements.txt
+pytest==9.2.0
+# HTTP client used by FastAPI's TestClient (it replaces the older "httpx")
+httpx2==2.18.1

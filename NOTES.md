@@ -1,0 +1,16 @@
+# Working notes: problems that really happened
+
+Raw log kept while building. The "Problems and lessons learned" section of the report is based only on this file.
+
+- **Setup, Python missing.** `python --version` on the Windows machine answered "Python was not found" (only the Microsoft Store alias exists). Decision: do not install Python; run pytest inside a Docker build stage, so local and CI tests use the same environment.
+- **Setup, Loki version lookup.** The first Docker Hub query (100 most recently updated tags) only showed Loki 3.6.24. A query filtered on `3.` showed that 3.7.11 exists. Lesson: check the version list with a filter before pinning.
+- **Setup, line endings.** Git was configured with `core.autocrlf=true`, which would check files out with CRLF. Added `.gitattributes` to force LF before any file was written (prevented, never caused a failure).
+- **App, deprecated test client.** The planned test dependency `httpx` is deprecated by Starlette 1.11.2, whose TestClient asks for `httpx2`. Found by reading Starlette's `testclient.py`. Fix: pinned `httpx2==2.18.1`.
+- **App tests, captured logs were empty.** 4 tests failed with `assert [] == ['error', 'error']` and `ValueError: I/O operation on closed file`. Cause: pytest's `capsys` replaces the output stream after fixture setup, but the log handler still held the old one. Fix: tests connect the handler to their own `StringIO` buffer.
+- **App tests, wrong assertion.** `assert '999999' not in text` failed although the metric labels were correct: the digits appeared inside a duration value (`0.0032140999999796804`). Fix: look for `/tasks/999999`.
+- **App, logged path differed from the request.** With a newline in the URL (`%0A`), `request.url.path` silently dropped it. Fix: use `request.scope["path"]`; JSON escapes the newline as `\n`.
+- **Alloy formatting.** `alloy validate` passed but `alloy fmt --test` reported "not formatted correctly" (spaces inside `{ }`). Fix: `alloy fmt --write`.
+- **Grafana provisioning errors at startup.** With the whole provisioning folder mounted, Grafana logged "Failed to read plugin provisioning files" and "can't read alerting provisioning files ... no such file or directory", because our folder hid the image's own `plugins` and `alerting` subfolders. Fix: mount only the `datasources` and `dashboards` subfolders.
+- **Grafana panels hard to read.** Log-volume bars were 1 second wide and each JSON log took about 10 lines. Fix: 15 s minimum interval; wrapping and prettifying switched off.
+- **Loki retention test was misleading.** A 10-day-old line was not deleted because it shared a chunk with a 3-day-old line, and Loki deletes whole chunks. Fix: separate streams in the test; then only the old chunk was deleted.
+- **First full start failed: "Are you trying to mount a directory onto a file".** The Git merge that should have added `monitoring/` had stopped ("unable to auto-detect email address", no Git identity on this PC), so the config files were missing. Docker silently created empty *directories* with those names; Alloy could not start and Loki and Prometheus kept restarting. Fix: `docker compose down -v`, delete the empty directories, complete the merge, start again. Lesson: check that a step really succeeded before starting the next one.

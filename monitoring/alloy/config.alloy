@@ -1,0 +1,66 @@
+// Grafana Alloy: reads the app's container logs and sends them to Loki.
+// Flow: discover containers -> keep todo-app -> read logs -> parse JSON -> Loki
+
+// 1. Ask Docker which containers are running.
+discovery.docker "containers" {
+	host = "unix:///var/run/docker.sock"
+}
+
+// 2. Keep only the todo-app container and give its logs readable labels.
+discovery.relabel "todo_app" {
+	targets = discovery.docker.containers.targets
+
+	// Docker Compose adds this label to each container; drop all other services.
+	rule {
+		source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
+		regex         = "todo-app"
+		action        = "keep"
+	}
+
+	rule {
+		target_label = "service"
+		replacement  = "todo-app"
+	}
+
+	// Docker names start with "/", for example "/todo-app". Remove the slash.
+	rule {
+		source_labels = ["__meta_docker_container_name"]
+		regex         = "/(.*)"
+		target_label  = "container"
+	}
+}
+
+// 3. Read the logs of the selected container.
+loki.source.docker "todo_app" {
+	host       = "unix:///var/run/docker.sock"
+	targets    = discovery.relabel.todo_app.output
+	forward_to = [loki.process.json_logs.receiver]
+}
+
+// 4. Parse each JSON log line.
+loki.process "json_logs" {
+	stage.json {
+		expressions = {level = "level", timestamp = "timestamp"}
+	}
+
+	// Only "level" becomes a label because it has just 3 values.
+	// method, path and status stay in the log line (use "| json" to filter them).
+	stage.labels {
+		values = {level = "level"}
+	}
+
+	// Use the time written by the app, not the time Alloy read the line.
+	stage.timestamp {
+		source = "timestamp"
+		format = "RFC3339Nano"
+	}
+
+	forward_to = [loki.write.local.receiver]
+}
+
+// 5. Send the logs to Loki.
+loki.write "local" {
+	endpoint {
+		url = "http://loki:3100/loki/api/v1/push"
+	}
+}

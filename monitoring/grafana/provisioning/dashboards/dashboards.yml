@@ -1,0 +1,9 @@
+# Tells Grafana to load every dashboard JSON file from a folder.
+apiVersion: 1
+
+providers:
+  - name: todo-app
+    type: file
+    allowUiUpdates: false  # The JSON file is the source of truth, not the UI.
+    options:
+      path: /var/lib/grafana/dashboards

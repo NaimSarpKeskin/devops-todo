@@ -1,0 +1,18 @@
+# Grafana reads this file at startup and creates the data sources automatically.
+apiVersion: 1
+
+datasources:
+  - name: Prometheus
+    uid: prometheus        # Fixed id, used by the dashboard JSON.
+    type: prometheus
+    access: proxy          # Grafana's server sends the queries, not the browser.
+    url: http://prometheus:9090
+    isDefault: true
+    jsonData:
+      timeInterval: 5s     # Same as scrape_interval in prometheus.yml.
+
+  - name: Loki
+    uid: loki
+    type: loki
+    access: proxy
+    url: http://loki:3100

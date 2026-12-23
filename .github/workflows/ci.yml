@@ -1,0 +1,91 @@
+name: CI/CD
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+# Least privilege: jobs get read access only, unless they ask for more below
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    name: 1. Build and test
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - name: Build the test image
+        run: docker build --target test -t todo-app:test .
+
+      - name: Run pytest inside the image
+        run: docker run --rm todo-app:test
+
+      - name: Validate the Compose and Prometheus configuration
+        run: |
+          docker compose config --quiet
+          docker compose run --rm --no-deps --entrypoint promtool prometheus check config /etc/prometheus/prometheus.yml
+
+  package:
+    name: 2. Package and push to GHCR
+    needs: build-and-test                      # runs only if the tests passed
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write                          # needed to push the image
+    outputs:
+      image: ${{ steps.name.outputs.image }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - name: Create the image name (GHCR accepts lowercase only)
+        id: name
+        run: echo "image=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/login-action@v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}   # temporary token, created by GitHub for each run
+
+      - name: Build the runtime image and push it, tagged with the commit
+        env:
+          IMAGE: ${{ steps.name.outputs.image }}
+        run: |
+          docker build --target runtime \
+            --label "org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}" \
+            -t "$IMAGE:$GITHUB_SHA" .
+          docker push "$IMAGE:$GITHUB_SHA"
+
+  smoke-test:
+    name: 3. Smoke test the pushed image
+    needs: package
+    runs-on: ubuntu-24.04
+    permissions:
+      packages: write                          # pull the image, then publish the "latest" tag
+    env:
+      IMAGE: ${{ needs.package.outputs.image }}
+    steps:
+      - uses: docker/login-action@v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Start the pushed image
+        run: docker run -d --name todo-app -p 8000:8000 "$IMAGE:$GITHUB_SHA"
+
+      - name: Call /health
+        run: curl --fail --silent --show-error --retry 15 --retry-delay 2 --retry-all-errors http://localhost:8000/health
+
+      - name: Show the container logs
+        if: always()
+        run: docker logs todo-app
+
+      - name: Release - tag the tested image as latest
+        run: |
+          docker tag "$IMAGE:$GITHUB_SHA" "$IMAGE:latest"
+          docker push "$IMAGE:latest"

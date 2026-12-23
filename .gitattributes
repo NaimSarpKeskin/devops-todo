@@ -1,0 +1,5 @@
+# Always LF in the repo and on disk: these files are read inside Linux containers
+* text=auto eol=lf
+*.ps1 text eol=crlf
+*.docx binary
+*.png binary

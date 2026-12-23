@@ -1,0 +1,18 @@
+# Alert rules. Firing alerts are visible in the Prometheus UI (Alerts page) and in Grafana.
+groups:
+  - name: todo-app
+    rules:
+      - alert: HighErrorRate
+        # Share of 5xx responses among all requests in the last minute.
+        # With no traffic the result is 0/0 = NaN or empty; neither is > 0.05, so no alert.
+        expr: |
+          sum(rate(http_requests_total{job="todo-app", status=~"5.."}[1m]))
+            /
+          sum(rate(http_requests_total{job="todo-app"}[1m]))
+            > 0.05
+        for: 30s  # Must stay above 5% for 30 seconds, so one short spike does not alert.
+        labels:
+          severity: critical
+        annotations:
+          summary: "High error rate on the To-Do app"
+          description: "{{ $value | humanizePercentage }} of requests failed with a 5xx status in the last minute (limit: 5%)."

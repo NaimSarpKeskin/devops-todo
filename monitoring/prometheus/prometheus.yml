@@ -1,0 +1,13 @@
+# Prometheus configuration: what to scrape, how often, and which alert rules to load.
+global:
+  scrape_interval: 5s      # Collect metrics every 5 seconds (fast, good for a live demo).
+  evaluation_interval: 5s  # Check the alert rules every 5 seconds.
+
+rule_files:
+  - /etc/prometheus/alerts.yml  # The alert rule lives in its own file.
+
+scrape_configs:
+  - job_name: todo-app            # Becomes the label job="todo-app" on every metric.
+    metrics_path: /metrics        # The page where the app publishes its metrics.
+    static_configs:
+      - targets: ["todo-app:8000"]  # Docker Compose service name and port.

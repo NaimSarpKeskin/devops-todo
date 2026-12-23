@@ -1,0 +1,80 @@
+# Starts the whole project with one command: docker compose up -d --build
+name: todo-devops
+
+services:
+  # The application (packaged by our Dockerfile)
+  todo-app:
+    build: .
+    # Default: the locally built image. Set APP_IMAGE to run the image that CI pushed to GHCR.
+    image: ${APP_IMAGE:-todo-app:local}
+    environment:
+      STUDENT_NAME: "Naim Sarp Keskin"
+      STUDENT_ID: "20232022909"
+      DEMO_ENABLED: "true"          # "false" switches /demo/error and /demo/slow off
+    ports:
+      - "127.0.0.1:8000:8000"       # 127.0.0.1 = reachable only from this computer
+    restart: unless-stopped
+
+  # Metrics: pulls /metrics from the app every 5 seconds and evaluates the alert rule
+  prometheus:
+    image: prom/prometheus:v3.17.0
+    volumes:
+      - ./monitoring/prometheus:/etc/prometheus:ro
+      - prometheus-data:/prometheus
+    ports:
+      - "127.0.0.1:9090:9090"
+    restart: unless-stopped
+
+  # Log storage
+  loki:
+    image: grafana/loki:3.7.11
+    command: ["-config.file=/etc/loki/config.yml"]
+    volumes:
+      - ./monitoring/loki/loki-config.yml:/etc/loki/config.yml:ro
+      - loki-data:/loki
+    ports:
+      - "127.0.0.1:3100:3100"
+    restart: unless-stopped
+
+  # Log collector: reads the app's container logs and pushes them to Loki
+  alloy:
+    image: grafana/alloy:v1.23.0
+    command:
+      - run
+      - --server.http.listen-addr=0.0.0.0:12345
+      - --storage.path=/var/lib/alloy/data
+      - --disable-reporting
+      - /etc/alloy/config.alloy
+    volumes:
+      - ./monitoring/alloy/config.alloy:/etc/alloy/config.alloy:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro   # lets Alloy find containers and read their logs
+      - alloy-data:/var/lib/alloy/data
+    ports:
+      - "127.0.0.1:12345:12345"
+    depends_on: [loki]
+    restart: unless-stopped
+
+  # Dashboards
+  grafana:
+    image: grafana/grafana:13.4.1
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      # Local demo default. Override it in a .env file (never committed), see .env.example
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+    volumes:
+      - ./monitoring/grafana/provisioning/datasources:/etc/grafana/provisioning/datasources:ro
+      - ./monitoring/grafana/provisioning/dashboards:/etc/grafana/provisioning/dashboards:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    ports:
+      - "127.0.0.1:3000:3000"
+    depends_on: [prometheus, loki]
+    restart: unless-stopped
+
+volumes:
+  prometheus-data:
+  loki-data:
+  alloy-data:
+  grafana-data:

@@ -1,0 +1,37 @@
+# Loki configuration: one process (single binary) that stores logs on the local disk.
+auth_enabled: false  # Single user, no tenants. Only for a local demo.
+
+server:
+  http_listen_port: 3100
+
+common:
+  path_prefix: /loki       # All data lives here (a Docker volume).
+  replication_factor: 1    # Only one Loki instance, so only one copy of the data.
+  ring:
+    kvstore:
+      store: inmemory      # No external database is needed for a single instance.
+  storage:
+    filesystem:
+      chunks_directory: /loki/chunks
+      rules_directory: /loki/rules
+
+schema_config:
+  configs:
+    - from: "2024-01-01"
+      store: tsdb               # Index format recommended by Loki.
+      object_store: filesystem  # Log data is stored as normal files.
+      schema: v13
+      index:
+        prefix: index_
+        period: 24h             # One index per day (required for retention).
+
+limits_config:
+  retention_period: 168h  # Keep logs for 7 days.
+
+compactor:
+  working_directory: /loki/compactor
+  retention_enabled: true           # Without this line old logs are never deleted.
+  delete_request_store: filesystem  # Required when retention is enabled.
+
+analytics:
+  reporting_enabled: false  # Do not send usage statistics to Grafana Labs.

@@ -1,0 +1,10 @@
+# Ignore everything, then allow only what the Dockerfile copies.
+# This keeps secrets such as .env out of the image.
+*
+!app/
+!tests/
+!requirements.txt
+!requirements-dev.txt
+!pytest.ini
+**/__pycache__/
+**/*.pyc

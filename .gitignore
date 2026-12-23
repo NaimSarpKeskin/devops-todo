@@ -1,0 +1,16 @@
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Local AI-assistant tooling (not part of the project)
+.claude/
+.claude-flow/
+.swarm/
+.mcp.json
+CLAUDE.md
